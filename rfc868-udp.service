@@ -1,0 +1,24 @@
+[Unit]
+Description=RFC 868 Time Protocol daemon (UDP/37)
+Requires=rfc868-udp.socket
+After=rfc868-udp.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rfc868-udpd
+Restart=on-failure
+
+# Hardening -- paid once at process startup, not per-request.
+NoNewPrivileges=yes
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

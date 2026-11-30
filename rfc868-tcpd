@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""
+RFC 868 Time Protocol daemon (TCP/37).
+
+Persistent, socket-activated daemon: systemd (via rfc868-tcp.socket) binds
+and listens on the privileged port and hands us the already-open,
+listening fd. We accept connections for the life of the process and hand
+each one to a short-lived worker thread (not a process/fork) so one slow
+or stalled client can't block the others.
+"""
+import os
+import socket
+import socketserver
+import struct
+import sys
+import time
+
+LISTEN_FD = 3  # SD_LISTEN_FDS_START -- first (only) fd for this unit
+EPOCH_OFFSET = 2208988800  # seconds between 1900-01-01 and 1970-01-01
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        now = int(time.time()) + EPOCH_OFFSET
+        try:
+            self.request.sendall(struct.pack("!I", now & 0xFFFFFFFF))
+        except OSError:
+            pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def server_bind(self):
+        # Socket is already bound + listening -- systemd handed it to us
+        # on LISTEN_FD. Swap out the throwaway socket TCPServer.__init__
+        # created for the real, already-listening one.
+        self.socket.close()
+        self.socket = socket.fromfd(LISTEN_FD, socket.AF_INET, socket.SOCK_STREAM)
+        self.server_address = self.socket.getsockname()
+
+    def server_activate(self):
+        pass  # already listening; nothing to do
+
+
+def main():
+    if int(os.environ.get("LISTEN_PID", -1)) != os.getpid():
+        sys.exit("must be started via systemd socket activation (LISTEN_PID mismatch)")
+
+    server = Server(("", 0), Handler, bind_and_activate=False)
+    server.server_bind()
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

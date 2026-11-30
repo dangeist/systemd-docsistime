@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""
+RFC 868 Time Protocol daemon (UDP/37).
+
+Persistent, socket-activated daemon: systemd (via rfc868-udp.socket) binds
+and listens on the privileged port and hands us the already-open fd. We
+just loop, answering datagrams, for the life of the process -- no
+fork/exec per request.
+"""
+import os
+import socket
+import struct
+import sys
+import time
+
+LISTEN_FD = 3  # SD_LISTEN_FDS_START -- first (only) fd for this unit
+EPOCH_OFFSET = 2208988800  # seconds between 1900-01-01 and 1970-01-01
+
+
+def main():
+    if int(os.environ.get("LISTEN_PID", -1)) != os.getpid():
+        sys.exit("must be started via systemd socket activation (LISTEN_PID mismatch)")
+
+    sock = socket.fromfd(LISTEN_FD, socket.AF_INET, socket.SOCK_DGRAM)
+
+    while True:
+        try:
+            _, addr = sock.recvfrom(1024)
+        except OSError:
+            continue
+        now = int(time.time()) + EPOCH_OFFSET
+        try:
+            sock.sendto(struct.pack("!I", now & 0xFFFFFFFF), addr)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

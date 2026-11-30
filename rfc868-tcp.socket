@@ -1,0 +1,9 @@
+[Unit]
+Description=RFC 868 Time Protocol (TCP/37)
+
+[Socket]
+ListenStream=37
+Accept=no
+
+[Install]
+WantedBy=sockets.target

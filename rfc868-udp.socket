@@ -1,0 +1,9 @@
+[Unit]
+Description=RFC 868 Time Protocol (UDP/37)
+
+[Socket]
+ListenDatagram=37
+Accept=no
+
+[Install]
+WantedBy=sockets.target
