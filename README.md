@@ -1,11 +1,13 @@
 # RFC 868 Time Protocol via systemd socket activation
 
-Portable, xinetd-free replacement for an RFC 868 (UDP/TCP port 37) time
-service. Relies only on systemd and Python 3 — both present by default on
-RHEL/CentOS/Rocky/Alma 8+ and 9+, Fedora, Debian, Ubuntu, SUSE, etc.
+This is a portable, xinetd-free replacement for an RFC 868 (UDP/TCP port 37) time
+service which relies only on systemd and Python 3 — both present by default on
+RHEL/CentOS/Rocky/Alma 8+ and 9+, Fedora, Debian, Ubuntu, SUSE, etc. This
+came about when converting to a version of EL that no longer included xinetd
+packages.
 
-Sized for tens-to-hundreds of requests/sec: each protocol runs as a single
-persistent daemon (`Accept=no`), not a process forked per request. systemd
+It's sized for tens-to-hundreds of requests/sec: each protocol runs as a single
+persistent daemon (`Accept=no`) to avoid forking per request. systemd
 still owns the privileged port 37 binds and hands the daemons their listening
 socket at startup, but the daemons themselves loop indefinitely, so there's
 no per-request fork/exec, cgroup, or namespace-setup overhead — only the
@@ -14,12 +16,10 @@ work of answering the request itself.
 ## Files
 
 - `rfc868-udpd` — persistent UDP/37 daemon. Blocking `recvfrom`/`sendto`
-  loop; each iteration is a handful of microseconds, so this comfortably
-  clears thousands of requests/sec on a single core.
+  loop; each iteration is a handful of microseconds,
 - `rfc868-tcpd` — persistent TCP/37 daemon. Uses a threaded `TCPServer`
   (stdlib `socketserver`) so a slow or stalled client can't block other
-  connections; each accepted connection gets a lightweight thread, not a
-  process.
+  connections.
 - `rfc868-udp.socket` / `rfc868-tcp.socket` — systemd socket units that bind
   port 37 (UDP and TCP respectively, `Accept=no`) and pass the listening fd
   to the matching daemon.
@@ -81,17 +81,16 @@ plenty of headroom above a "10s to 100s per second" workload.
 
 ## Why not fork-per-request (`Accept=yes`)?
 
-That's the simpler design and is fine for occasional/low-rate use, but at
+Fork-per-request is simpler and is fine for occasional/low-rate use, but at
 sustained rates of dozens-to-hundreds/sec it stops being a good idea:
 `Accept=yes` has systemd spin up a brand-new transient scope/cgroup (and,
 with `DynamicUser`, a fresh ephemeral UID and mount namespaces) per
 connection or datagram, on top of a fresh Python interpreter start. Each of
-those costs is small individually, but at high request rates it adds up to
-real CPU and scheduling overhead, and leaves you more exposed to bursts
-(e.g., a fleet of devices all requesting time at once after a power event).
-A single long-running daemon avoids all of that: the sandboxing/namespace
-cost is paid once at startup, and the request-handling loop itself is
-essentially free.
+those costs is small individually, but high in aggregate. Bursting traffic
+makes the situation even worse.  (e.g., a fleet of modems all requesting 
+time at once after a power event).
+A single long-running daemon avoids all of that and the request-handling 
+loop itself is essentially free.
 
 ## Notes on portability
 
